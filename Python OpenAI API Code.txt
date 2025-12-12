@@ -1,0 +1,63 @@
+﻿from openai import OpenAI
+import serial
+import json
+import time
+
+
+client = OpenAI()
+
+
+SERIAL_PORT = "COM4"   # <-- your correct port
+BAUD_RATE   = 9600
+
+
+def decide_and_send(scenario: str, ser):
+    # 1) Query the model
+    resp = client.responses.create(
+        model="gpt-5",
+        input=[
+            {
+                "role": "system",
+                "content": (
+                    "You are a valve control engine. "
+                    "Given the user scenario, output ONLY valid JSON:\n"
+                    "{\"valve1\": int, \"valve2\": int}\n"
+                    "Values are 0–100. No explanations."
+                ),
+            },
+            {"role": "user", "content": scenario},
+        ],
+    )
+
+
+    text = resp.output_text.strip()
+    cmd = json.loads(text)
+
+
+    # 2) Send JSON over serial
+    packet = json.dumps(cmd) + "\n"
+    ser.write(packet.encode("utf-8"))
+
+
+    return cmd
+
+
+
+
+if __name__ == "__main__":
+    # Open the port once and wait for Arduino reset
+    ser = serial.Serial(SERIAL_PORT, BAUD_RATE, timeout=1)
+    time.sleep(2)
+
+
+    while True:
+        scenario = input("Describe the situation (or 'quit'): ")
+        if scenario.lower() == "quit":
+            break
+
+
+        cmd = decide_and_send(scenario, ser)
+        print("Sent to Arduino:", cmd)
+
+
+    ser.close()
